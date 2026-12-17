@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>香蕉大猩猩狂飆賽車</title>
+    <!-- 引入 Tailwind CSS 與 Three.js / Tone.js -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Noto+Sans+TC:wght@700;900&display=swap" rel="stylesheet">
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Fredoka', 'Noto Sans TC', sans-serif;
+            background-color: #87CEEB;
+            touch-action: none; /* 防止手機滑動觸發捲動 */
+            user-select: none;
+        }
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        /* 玻璃擬態與遊戲按鈕樣式 */
+        .hud-badge {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(8px);
+            border: 3px solid #f59e0b;
+            box-shadow: 0 4px 0 #b45309;
+        }
+        .game-btn {
+            background: linear-gradient(180deg, #fde047 0%, #eab308 100%);
+            border: 4px solid #713f12;
+            box-shadow: 0 6px 0 #713f12, 0 12px 20px rgba(0,0,0,0.3);
+            transition: transform 0.1s, box-shadow 0.1s;
+        }
+        .game-btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #713f12, 0 4px 10px rgba(0,0,0,0.3);
+        }
+        .touch-btn {
+            background: rgba(255, 255, 255, 0.45);
+            backdrop-filter: blur(4px);
+            border: 3px solid rgba(255, 255, 255, 0.8);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+        }
+        .touch-btn:active {
+            background: rgba(253, 224, 71, 0.75);
+            transform: scale(0.92);
+        }
+        @keyframes pulse-speed {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.08); }
+        }
+        .speed-boost {
+            animation: pulse-speed 0.3s infinite;
+            color: #dc2626;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <!-- 遊戲畫面 Canvas -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- 遊戲中 HUD 介面 -->
+    <div id="hud" class="hidden pointer-events-none absolute inset-x-0 top-0 p-4 flex justify-between items-start z-10 max-w-5xl mx-auto">
+        <!-- 左上角：距離與香蕉數 -->
+        <div class="flex flex-col gap-2">
+            <div class="hud-badge rounded-2xl px-4 py-2 flex items-center gap-2">
+                <span class="text-2xl">🏁</span>
+                <div>
+                    <div class="text-xs text-amber-800 font-bold leading-none">距離</div>
+                    <div id="distance-display" class="text-xl sm:text-2xl font-black text-amber-950 leading-tight">0 m</div>
+                </div>
+            </div>
+            <div class="hud-badge rounded-2xl px-4 py-2 flex items-center gap-2">
+                <span class="text-2xl">🍌</span>
+                <div>
+                    <div class="text-xs text-amber-800 font-bold leading-none">香蕉</div>
+                    <div id="banana-display" class="text-xl sm:text-2xl font-black text-amber-950 leading-tight">0</div>
+                </div>
+            </div>
+            <div class="hud-badge rounded-2xl px-4 py-2 flex items-center gap-2">
+                <span class="text-2xl">❤️</span>
+                <div>
+                    <div class="text-xs text-amber-800 font-bold leading-none">剩餘生命</div>
+                    <div id="lives-display" class="text-xl sm:text-2xl font-black text-red-600 leading-tight">3 / 3</div>
+                </div>
+            </div>
+        </div>
+        <!-- 右上角：時速 -->
+        <div class="flex flex-col gap-2 items-end">
+            <div class="hud-badge rounded-2xl px-4 py-2 flex items-center gap-2">
+                <span class="text-2xl">⚡</span>
+                <div class="text-right">
+                    <div class="text-xs text-amber-800 font-bold leading-none">目前時速</div>
+                    <div id="speed-display" class="text-xl sm:text-2xl font-black text-amber-950 leading-tight">48 km/h</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 手機觸控左右按鈕 -->
+    <div id="touch-controls" class="hidden absolute inset-x-0 bottom-6 px-6 flex justify-between items-center z-10 pointer-events-none">
+        <button id="btn-left" class="touch-btn pointer-events-auto w-20 h-20 rounded-full flex items-center justify-center text-4xl text-amber-900 font-black">
+            ◀
+        </button>
+        <button id="btn-right" class="touch-btn pointer-events-auto w-20 h-20 rounded-full flex items-center justify-center text-4xl text-amber-900 font-black">
+            ▶
+        </button>
+    </div>
+
+    <!-- 開始畫面 Overlay -->
+    <div id="start-screen" class="absolute inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-20 p-4">
+        <div class="bg-amber-50 border-4 border-amber-500 rounded-3xl p-6 sm:p-8 max-w-md w-full text-center shadow-2xl">
+            <div class="text-6xl mb-2">🦍🏎️🍌</div>
+            <h1 class="text-3xl sm:text-4xl font-black text-amber-900 tracking-wide mb-2">香蕉大猩猩狂飆</h1>
+            <p class="text-amber-800 font-bold mb-6 text-sm sm:text-base leading-relaxed">
+                駕駛你的巨型香蕉賽車在賽道上奔馳！<br>
+                沿路吃 <span class="text-yellow-600">香蕉</span> 越吃越快（最高時速 <span class="text-red-600">600 km/h</span>）！<br>
+                無時間限制，撞到障礙物 <span class="text-red-600">3 次</span> 就會結算喔！
+            </p>
+            <div class="bg-amber-100 rounded-2xl p-3 mb-6 text-sm text-amber-900 font-bold flex justify-around">
+                <span>⌨️ 方向鍵 / A D</span>
+                <span>📱 點擊螢幕左右按鈕</span>
+            </div>
+            <button id="start-btn" class="game-btn w-full py-4 rounded-2xl text-2xl font-black text-amber-950 cursor-pointer">
+                開始狂飆！
+            </button>
+        </div>
+    </div>
+
+    <!-- 結束畫面 Overlay -->
+    <div id="gameover-screen" class="hidden absolute inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-20 p-4">
+        <div class="bg-amber-50 border-4 border-amber-500 rounded-3xl p-6 sm:p-8 max-w-md w-full text-center shadow-2xl">
+            <div id="gameover-emoji" class="text-6xl mb-2">🏆</div>
+            <h2 id="gameover-title" class="text-3xl font-black text-amber-900 mb-4">衝線結算！</h2>
+            
+            <div class="grid grid-cols-2 gap-3 mb-6">
+                <div class="bg-white border-2 border-amber-300 rounded-2xl p-3">
+                    <div class="text-xs text-amber-700 font-bold">總距離</div>
+                    <div id="final-distance" class="text-2xl font-black text-amber-950">0 m</div>
+                </div>
+                <div class="bg-white border-2 border-amber-300 rounded-2xl p-3">
+                    <div class="text-xs text-amber-700 font-bold">吃到香蕉</div>
+                    <div id="final-bananas" class="text-2xl font-black text-yellow-600">0 根</div>
+                </div>
+                <div class="bg-white border-2 border-amber-300 rounded-2xl p-3 col-span-2">
+                    <div class="text-xs text-amber-700 font-bold">最高時速</div>
+                    <div id="final-maxspeed" class="text-2xl font-black text-red-600">0 km/h</div>
+                </div>
+            </div>
+
+            <button id="restart-btn" class="game-btn w-full py-4 rounded-2xl text-2xl font-black text-amber-950 cursor-pointer">
+                再跑一場！
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // ==========================================
+    // 1. 音效系統 (Tone.js 合成音效，無外部依賴)
+    // ==========================================
+    let synth = null;
+    let noiseSynth = null;
+
+    function initAudio() {
+        try {
+            if (!synth) {
+                Tone.start();
+                synth = new Tone.Synth().toDestination();
+                noiseSynth = new Tone.NoiseSynth({
+                    noise: { type: 'brown' },
+                    envelope: { attack: 0.01, decay: 0.25, sustain: 0 }
+                }).toDestination();
+            }
+        } catch (e) {
+            console.warn("Audio init skipped:", e);
+        }
+    }
+
+    function playBananaSound() {
+        if (!synth) return;
+        const now = Tone.now();
+        synth.triggerAttackRelease("C6", "0.08", now);
+        synth.triggerAttackRelease("E6", "0.1", now + 0.06);
+    }
+
+    function playCrashSound() {
+        if (!noiseSynth) return;
+        noiseSynth.triggerAttackRelease("0.25");
+        if (synth) synth.triggerAttackRelease("G2", "0.2");
+    }
+
+    function playFinishSound() {
+        if (!synth) return;
+        const now = Tone.now();
+        synth.triggerAttackRelease("C5", "0.15", now);
+        synth.triggerAttackRelease("E5", "0.15", now + 0.15);
+        synth.triggerAttackRelease("G5", "0.15", now + 0.3);
+        synth.triggerAttackRelease("C6", "0.4", now + 0.45);
+    }
+
+    // ==========================================
+    // 2. 遊戲狀態與參數
+    // ==========================================
+    const ROAD_WIDTH = 14;
+    const LANE_LIMIT = ROAD_WIDTH / 2 - 1.5; // 賽道左右邊界限制
+    const BASE_SPEED = 32; // 基礎速度調慢，更好操控
+    const MAX_SPEED = 400; // 最高時速上限 (400 * 1.5 = 600 km/h)
+    const MAX_CRASHES = 3; // 撞擊 3 次即結算
+
+    let gameState = 'menu'; // 'menu', 'playing', 'gameover'
+    let distance = 0;
+    let bananaCount = 0;
+    let currentSpeed = BASE_SPEED;
+    let maxSpeedReached = BASE_SPEED;
+    let crashCount = 0;
+    let lastTime = 0;
+
+    // 玩家位置與控制
+    let playerX = 0;
+    let targetX = 0;
+    let keys = { left: false, right: false };
+
+    // 物件池陣列
+    let bananas = [];
+    let obstacles = [];
+    let roadLines = [];
+    let trees = [];
+    let sceneryProps = []; // 灌木、花叢等額外風景
+    let wheels = [];
+
+    let spawnTimer = 0;
+    let obstacleSpawnTimer = 0;
+    let cameraShake = 0;
+
+    // ==========================================
+    // 3. Three.js 場景初始化
+    // ==========================================
+    const canvas = document.getElementById('gameCanvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87CEEB); // 晴朗天空藍
+    scene.fog = new THREE.Fog(0x87CEEB, 60, 220);
+
+    // 第三人稱追尾視角攝影機
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 300);
+    camera.position.set(0, 6.5, 13);
+    camera.lookAt(0, 1.5, -10);
+
+    // 光源設定
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
+    scene.add(ambientLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfffbeb, 0.9);
+    sunLight.position.set(30, 60, 20);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 1024;
+    sunLight.shadow.mapSize.height = 1024;
+    sunLight.shadow.camera.near = 10;
+    sunLight.shadow.camera.far = 150;
+    sunLight.shadow.camera.left = -40;
+    sunLight.shadow.camera.right = 40;
+    sunLight.shadow.camera.top = 40;
+    sunLight.shadow.camera.bottom = -40;
+    scene.add(sunLight);
+
+    // 地面與草地
+    const grassGeo = new THREE.PlaneGeometry(300, 400);
+    const grassMat = new THREE.MeshLambertMaterial({ color: 0x4ade80 });
+    const grass = new THREE.Mesh(grassGeo, grassMat);
+    grass.rotation.x = -Math.PI / 2;
+    grass.position.set(0, -0.05, -100);
+    grass.receiveShadow = true;
+    scene.add(grass);
+
+    // 柏油賽道
+    const roadGeo = new THREE.PlaneGeometry(ROAD_WIDTH, 400);
+    const roadMat = new THREE.MeshLambertMaterial({ color: 0x374151 });
+    const road = new THREE.Mesh(roadGeo, roadMat);
+    road.rotation.x = -Math.PI / 2;
+    road.position.set(0, 0, -100);
+    road.receiveShadow = true;
+    scene.add(road);
+
+    // 賽道紅白路緣石 (左右護欄)
+    const curbGeo = new THREE.BoxGeometry(0.8, 0.3, 400);
+    const curbMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b });
+    const leftCurb = new THREE.Mesh(curbGeo, curbMat);
+    leftCurb.position.set(-ROAD_WIDTH / 2 - 0.4, 0.15, -100);
+    scene.add(leftCurb);
+
+    const rightCurb = new THREE.Mesh(curbGeo, curbMat);
+    rightCurb.position.set(ROAD_WIDTH / 2 + 0.4, 0.15, -100);
+    scene.add(rightCurb);
+
+    // 建立道路中央虛線
+    const lineGeo = new THREE.PlaneGeometry(0.4, 5);
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    for (let i = 0; i < 20; i++) {
+        const line = new THREE.Mesh(lineGeo, lineMat);
+        line.rotation.x = -Math.PI / 2;
+        line.position.set(0, 0.02, -i * 14 + 20);
+        scene.add(line);
+        roadLines.push(line);
+    }
+
+    // 建立兩旁熱帶棕櫚樹裝飾
+    function createPalmTree(x, z) {
+        const treeGroup = new THREE.Group();
+        
+        // 樹幹
+        const trunkGeo = new THREE.CylinderGeometry(0.25, 0.4, 5.5, 6);
+        const trunkMat = new THREE.MeshLambertMaterial({ color: 0x92400e });
+        const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+        trunk.position.y = 2.75;
+        trunk.castShadow = true;
+        treeGroup.add(trunk);
+
+        // 樹葉
+        const leafMat = new THREE.MeshLambertMaterial({ color: 0x16a34a });
+        for (let i = 0; i < 5; i++) {
+            const leafGeo = new THREE.ConeGeometry(1.1, 3.2, 4);
+            const leaf = new THREE.Mesh(leafGeo, leafMat);
+            leaf.position.y = 5.4;
+            leaf.rotation.z = Math.PI / 2.6;
+            leaf.rotation.y = (i * Math.PI * 2) / 5;
+            leaf.translateY(1.2);
+            leaf.castShadow = true;
+            treeGroup.add(leaf);
+        }
+
+        treeGroup.position.set(x, 0, z);
+        scene.add(treeGroup);
+        return treeGroup;
+    }
+
+    // 增加兩旁棕櫚樹數量（近景 + 遠景）
+    for (let i = 0; i < 48; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const depthLayer = Math.random() > 0.45 ? 1 : 2;
+        const x = side * (ROAD_WIDTH / 2 + 3.5 + depthLayer * 5 + Math.random() * 12);
+        const z = -i * 5.2 + 20;
+        const tree = createPalmTree(x, z);
+        const scale = 0.8 + Math.random() * 0.55;
+        tree.scale.set(scale, scale, scale);
+        trees.push(tree);
+    }
+
+    // 新增灌木叢與小花，讓草地更豐富
+    function createBush(x, z) {
+        const bushGroup = new THREE.Group();
+        const bushMat = new THREE.MeshLambertMaterial({ color: 0x22c55e });
+        const mainBush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), bushMat);
+        mainBush.position.y = 0.55;
+        mainBush.scale.set(1.2, 0.8, 1.0);
+        mainBush.castShadow = true;
+        bushGroup.add(mainBush);
+
+        // 點綴幾朵熱帶小花
+        if (Math.random() > 0.4) {
+            const flowerColors = [0xf43f5e, 0xfbbf24, 0xf472b6, 0xffffff];
+            const flowerMat = new THREE.MeshBasicMaterial({ color: flowerColors[Math.floor(Math.random() * flowerColors.length)] });
+            for (let f = 0; f < 3; f++) {
+                const flower = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 6), flowerMat);
+                flower.position.set((Math.random() - 0.5) * 1.1, 0.95 + Math.random() * 0.25, (Math.random() - 0.5) * 0.8);
+                bushGroup.add(flower);
+            }
+        }
+        bushGroup.position.set(x, 0, z);
+        scene.add(bushGroup);
+        return bushGroup;
+    }
+
+    for (let i = 0; i < 36; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const x = side * (ROAD_WIDTH / 2 + 2.5 + Math.random() * 14);
+        const z = -i * 7 + 15;
+        sceneryProps.push(createBush(x, z));
+    }
+
+    // 新增遠方連綿的山丘背景
+    const hillMat = new THREE.MeshLambertMaterial({ color: 0x15803d });
+    for (let i = 0; i < 12; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const radius = 18 + Math.random() * 20;
+        const hill = new THREE.Mesh(new THREE.SphereGeometry(radius, 12, 8), hillMat);
+        hill.scale.set(1.4, 0.65, 1.0);
+        hill.position.set(side * (45 + Math.random() * 30), -4, -140 - Math.random() * 40);
+        scene.add(hill);
+    }
+
+    // 新增路邊觀眾：大猩猩、小猴子與滿地的香蕉堆
+    function createSpectatorGorilla(x, z) {
+        const g = new THREE.Group();
+        const fur = new THREE.MeshLambertMaterial({ color: 0x1f2937 });
+        const skin = new THREE.MeshLambertMaterial({ color: 0x52525b });
+
+        const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.6, 1.0), fur);
+        body.position.y = 0.8;
+        body.castShadow = true;
+        g.add(body);
+
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.9, 0.9), fur);
+        head.position.y = 2.0;
+        g.add(head);
+
+        const face = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 0.15), skin);
+        face.position.set(0, 1.95, 0.45);
+        g.add(face);
+
+        const armGeo = new THREE.BoxGeometry(0.42, 1.2, 0.42);
+        const lArm = new THREE.Mesh(armGeo, fur);
+        lArm.position.set(-0.9, 1.4, 0);
+        lArm.rotation.z = 0.4;
+        g.add(lArm);
+
+        const rArm = new THREE.Mesh(armGeo, fur);
+        rArm.position.set(0.9, 1.4, 0);
+        rArm.rotation.z = -0.4;
+        g.add(rArm);
+
+        g.position.set(x, 0, z);
+        g.lookAt(0, 0, z);
+        scene.add(g);
+        return g;
+    }
+
+    function createSpectatorMonkey(x, z) {
+        const m = new THREE.Group();
+        const fur = new THREE.MeshLambertMaterial({ color: 0x78350f });
+        const skin = new THREE.MeshLambertMaterial({ color: 0xfde68a });
+
+        const body = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 8), fur);
+        body.position.y = 0.55;
+        body.castShadow = true;
+        m.add(body);
+
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 8), fur);
+        head.position.y = 1.25;
+        m.add(head);
+
+        const face = new THREE.Mesh(new THREE.SphereGeometry(0.28, 6, 6), skin);
+        face.position.set(0, 1.2, 0.3);
+        m.add(face);
+
+        m.position.set(x, 0, z);
+        m.lookAt(0, 0, z);
+        scene.add(m);
+        return m;
+    }
+
+    function createSceneryBananaBunch(x, z) {
+        const bunch = new THREE.Group();
+        const bMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0x854d0e, emissiveIntensity: 0.25 });
+        for (let i = 0; i < 4; i++) {
+            const b = new THREE.Mesh(new THREE.TorusGeometry(0.65, 0.2, 6, 10, Math.PI * 1.1), bMat);
+            b.rotation.z = -Math.PI * 0.4 + (i * 0.28);
+            b.rotation.y = i * 0.9;
+            b.position.set((Math.random() - 0.5) * 0.4, 0.65 + (i % 2) * 0.3, (Math.random() - 0.5) * 0.4);
+            b.castShadow = true;
+            bunch.add(b);
+        }
+        bunch.position.set(x, 0, z);
+        scene.add(bunch);
+        return bunch;
+    }
+
+    for (let i = 0; i < 24; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const z = -i * 10 + 10;
+        const x = side * (ROAD_WIDTH / 2 + 2.8 + Math.random() * 8);
+        if (i % 3 === 0) {
+            sceneryProps.push(createSpectatorGorilla(x, z));
+        } else if (i % 3 === 1) {
+            sceneryProps.push(createSpectatorMonkey(x, z));
+        } else {
+            sceneryProps.push(createSceneryBananaBunch(x, z));
+        }
+    }
+
+    // 額外在路邊鋪滿更多香蕉堆
+    for (let i = 0; i < 20; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const x = side * (ROAD_WIDTH / 2 + 1.8 + Math.random() * 12);
+        const z = -i * 12 + 5;
+        sceneryProps.push(createSceneryBananaBunch(x, z));
+    }
+
+    // ==========================================
+    // 4. 建立主角：香蕉賽車 + 大猩猩駕駛
+    // ==========================================
+    const playerCar = new THREE.Group();
+
+    // --- 香蕉造型車身 ---
+    const bananaYellowMat = new THREE.MeshStandardMaterial({ 
+        color: 0xfde047, 
+        roughness: 0.35, 
+        metalness: 0.1 
+    });
+    const bananaTipMat = new THREE.MeshStandardMaterial({ color: 0x451a03 });
+
+    // 主車身 (彎曲圓柱感用多個分段組合出香蕉弧度)
+    const bodyBaseGeo = new THREE.BoxGeometry(1.9, 1.0, 4.4);
+    const bodyBase = new THREE.Mesh(bodyBaseGeo, bananaYellowMat);
+    bodyBase.position.set(0, 0.9, 0);
+    bodyBase.castShadow = true;
+    playerCar.add(bodyBase);
+
+    // 香蕉翹起的車頭
+    const noseGeo = new THREE.ConeGeometry(0.95, 2.0, 8);
+    const nose = new THREE.Mesh(noseGeo, bananaYellowMat);
+    nose.rotation.x = -Math.PI / 2.5;
+    nose.position.set(0, 1.4, -2.7);
+    nose.castShadow = true;
+    playerCar.add(nose);
+
+    // 香蕉蒂頭 (車頭尖端深咖啡色)
+    const noseTipGeo = new THREE.CylinderGeometry(0.22, 0.32, 0.5, 8);
+    const noseTip = new THREE.Mesh(noseTipGeo, bananaTipMat);
+    noseTip.rotation.x = -Math.PI / 2.5;
+    noseTip.position.set(0, 1.75, -3.6);
+    playerCar.add(noseTip);
+
+    // 香蕉翹起的車尾
+    const tailGeo = new THREE.ConeGeometry(0.9, 1.8, 8);
+    const tail = new THREE.Mesh(tailGeo, bananaYellowMat);
+    tail.rotation.x = Math.PI / 2.4;
+    tail.position.set(0, 1.35, 2.6);
+    tail.castShadow = true;
+    playerCar.add(tail);
+
+    const tailTip = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.4, 0.45), bananaTipMat);
+    tailTip.position.set(0, 1.65, 3.4);
+    playerCar.add(tailTip);
+
+    // 輪胎 (4顆黑色橡膠輪胎 + 黃色輪框)
+    const wheelGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.45, 16);
+    const wheelMat = new THREE.MeshLambertMaterial({ color: 0x1f2937 });
+    const rimGeo = new THREE.CylinderGeometry(0.25, 0.25, 0.48, 8);
+    const rimMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+
+    const wheelPositions = [
+        [-1.15, 0.55, -1.4],
+        [1.15, 0.55, -1.4],
+        [-1.15, 0.55, 1.4],
+        [1.15, 0.55, 1.4]
+    ];
+
+    wheelPositions.forEach(pos => {
+        const wheelGroup = new THREE.Group();
+        const tire = new THREE.Mesh(wheelGeo, wheelMat);
+        tire.rotation.z = Math.PI / 2;
+        tire.castShadow = true;
+        const rim = new THREE.Mesh(rimGeo, rimMat);
+        rim.rotation.z = Math.PI / 2;
+        wheelGroup.add(tire);
+        wheelGroup.add(rim);
+        wheelGroup.position.set(pos[0], pos[1], pos[2]);
+        playerCar.add(wheelGroup);
+        wheels.push(wheelGroup);
+    });
+
+    // --- 大猩猩駕駛 (坐在香蕉車內) ---
+    const gorillaGroup = new THREE.Group();
+    const furMat = new THREE.MeshLambertMaterial({ color: 0x262626 }); // 深黑灰色毛髮
+    const skinMat = new THREE.MeshLambertMaterial({ color: 0x52525b }); // 臉部與胸口淺灰
+
+    // 身體
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.2, 1.0), furMat);
+    torso.position.set(0, 1.85, 0.2);
+    torso.castShadow = true;
+    gorillaGroup.add(torso);
+
+    // 頭部
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.9, 0.9), furMat);
+    head.position.set(0, 2.75, 0.15);
+    head.castShadow = true;
+    gorillaGroup.add(head);
+
+    // 猩猩臉部與紅太陽眼鏡 (超帥！)
+    const face = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.55, 0.15), skinMat);
+    face.position.set(0, 2.7, -0.32);
+    gorillaGroup.add(face);
+
+    const glassesMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    const glasses = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.22, 0.12), glassesMat);
+    glasses.position.set(0, 2.85, -0.38);
+    gorillaGroup.add(glasses);
+
+    // 雙手握方向盤
+    const armGeo = new THREE.BoxGeometry(0.38, 0.4, 1.1);
+    const leftArm = new THREE.Mesh(armGeo, furMat);
+    leftArm.position.set(-0.78, 2.0, -0.45);
+    gorillaGroup.add(leftArm);
+
+    const rightArm = new THREE.Mesh(armGeo, furMat);
+    rightArm.position.set(0.78, 2.0, -0.45);
+    gorillaGroup.add(rightArm);
+
+    // 方向盤
+    const steeringWheel = new THREE.Mesh(
+        new THREE.TorusGeometry(0.38, 0.08, 8, 16),
+        new THREE.MeshLambertMaterial({ color: 0x111827 })
+    );
+    steeringWheel.position.set(0, 2.0, -1.0);
+    steeringWheel.rotation.x = Math.PI / 6;
+    gorillaGroup.add(steeringWheel);
+
+    playerCar.add(gorillaGroup);
+    playerCar.position.set(0, 0, 0);
+    scene.add(playerCar);
+
+    // ==========================================
+    // 5. 生成道具 (香蕉) 與 障礙物 (大石頭/木箱)
+    // ==========================================
+    function createBananaPickup() {
+        const group = new THREE.Group();
+        const mesh = new THREE.Mesh(
+            new THREE.TorusGeometry(0.95, 0.34, 8, 12, Math.PI * 1.1),
+            new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0x854d0e, emissiveIntensity: 0.45 })
+        );
+        mesh.rotation.z = -Math.PI * 0.4;
+        mesh.castShadow = true;
+        group.add(mesh);
+
+        // 隨機賽道位置
+        const laneX = (Math.random() * 2 - 1) * LANE_LIMIT;
+        group.position.set(laneX, 1.5, -160);
+        scene.add(group);
+        bananas.push(group);
+    }
+
+    function createObstacle() {
+        const group = new THREE.Group();
+        // 隨機產生棕色木箱或灰色巨石
+        if (Math.random() > 0.5) {
+            const rock = new THREE.Mesh(
+                new THREE.DodecahedronGeometry(1.15, 0),
+                new THREE.MeshLambertMaterial({ color: 0x6b7280 })
+            );
+            rock.position.y = 0.9;
+            rock.castShadow = true;
+            group.add(rock);
+        } else {
+            const crate = new THREE.Mesh(
+                new THREE.BoxGeometry(1.9, 1.9, 1.9),
+                new THREE.MeshLambertMaterial({ color: 0xb45309 })
+            );
+            crate.position.y = 0.95;
+            crate.castShadow = true;
+            group.add(crate);
+        }
+
+        const laneX = (Math.random() * 2 - 1) * LANE_LIMIT;
+        group.position.set(laneX, 0, -160);
+        scene.add(group);
+        obstacles.push(group);
+    }
+
+    // ==========================================
+    // 6. 遊戲邏輯與控制
+    // ==========================================
+    function resizeRenderer() {
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        renderer.setSize(width, height, false);
+        camera.aspect = width / height;
+        camera.updateProjectionMatrix();
+    }
+    window.addEventListener('resize', resizeRenderer);
+    resizeRenderer();
+
+    // 鍵盤事件
+    window.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+        if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+    });
+    window.addEventListener('keyup', (e) => {
+        if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+        if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+    });
+
+    // 手機觸控按鈕事件
+    const btnLeft = document.getElementById('btn-left');
+    const btnRight = document.getElementById('btn-right');
+
+    const bindTouch = (el, dir) => {
+        el.addEventListener('touchstart', (e) => { e.preventDefault(); keys[dir] = true; }, { passive: false });
+        el.addEventListener('touchend', (e) => { e.preventDefault(); keys[dir] = false; });
+        el.addEventListener('mousedown', () => keys[dir] = true);
+        el.addEventListener('mouseup', () => keys[dir] = false);
+        el.addEventListener('mouseleave', () => keys[dir] = false);
+    };
+    bindTouch(btnLeft, 'left');
+    bindTouch(btnRight, 'right');
+
+    // HUD 元素
+    const hudEl = document.getElementById('hud');
+    const touchControlsEl = document.getElementById('touch-controls');
+    const startScreenEl = document.getElementById('start-screen');
+    const gameoverScreenEl = document.getElementById('gameover-screen');
+
+    const distanceEl = document.getElementById('distance-display');
+    const bananaEl = document.getElementById('banana-display');
+    const livesEl = document.getElementById('lives-display');
+    const speedEl = document.getElementById('speed-display');
+
+    function startGame() {
+        initAudio();
+        gameState = 'playing';
+        distance = 0;
+        bananaCount = 0;
+        crashCount = 0;
+        currentSpeed = BASE_SPEED;
+        maxSpeedReached = BASE_SPEED;
+        playerX = 0;
+        targetX = 0;
+        spawnTimer = 0;
+        obstacleSpawnTimer = 0;
+        cameraShake = 0;
+
+        // 清除舊道具與障礙物
+        bananas.forEach(b => scene.remove(b));
+        bananas = [];
+        obstacles.forEach(o => scene.remove(o));
+        obstacles = [];
+
+        startScreenEl.classList.add('hidden');
+        gameoverScreenEl.classList.add('hidden');
+        hudEl.classList.remove('hidden');
+        touchControlsEl.classList.remove('hidden');
+
+        lastTime = performance.now();
+    }
+
+    function endGame() {
+        gameState = 'gameover';
+        playFinishSound();
+
+        hudEl.classList.add('hidden');
+        touchControlsEl.classList.add('hidden');
+        gameoverScreenEl.classList.remove('hidden');
+
+        document.getElementById('final-distance').innerText = `${Math.floor(distance)} m`;
+        document.getElementById('final-bananas').innerText = `${bananaCount} 根`;
+        document.getElementById('final-maxspeed').innerText = `${Math.floor(maxSpeedReached * 1.5)} km/h`;
+
+        const titleEl = document.getElementById('gameover-title');
+        const emojiEl = document.getElementById('gameover-emoji');
+        emojiEl.innerText = '💥';
+        titleEl.innerText = '撞到 3 次結算！';
+    }
+
+    document.getElementById('start-btn').addEventListener('click', startGame);
+    document.getElementById('restart-btn').addEventListener('click', startGame);
+
+    // ==========================================
+    // 7. 主動畫迴圈
+    // ==========================================
+    function animate(now) {
+        requestAnimationFrame(animate);
+
+        const dt = Math.min((now - (lastTime || now)) / 1000, 0.1);
+        lastTime = now;
+
+        if (gameState === 'playing') {
+            // 計算行駛距離
+            distance += currentSpeed * dt;
+            if (currentSpeed > maxSpeedReached) maxSpeedReached = currentSpeed;
+
+            // 左右移動控制
+            const steerSpeed = 14 + (currentSpeed - BASE_SPEED) * 0.08;
+            if (keys.left) targetX -= steerSpeed * dt;
+            if (keys.right) targetX += steerSpeed * dt;
+            targetX = Math.max(-LANE_LIMIT, Math.min(LANE_LIMIT, targetX));
+
+            playerX += (targetX - playerX) * Math.min(1, dt * 12);
+            playerCar.position.x = playerX;
+
+            // 車身轉向傾斜動態感
+            const tilt = (playerX - targetX) * 0.08;
+            playerCar.rotation.z = tilt;
+            playerCar.rotation.y = tilt * 0.8;
+
+            // 輪胎滾動與大猩猩興奮跳動
+            wheels.forEach(w => w.rotation.x -= currentSpeed * dt * 0.8);
+            gorillaGroup.position.y = Math.sin(now * 0.02) * 0.06;
+
+            // 移動道路虛線與樹木營造前進感
+            const moveDist = currentSpeed * dt;
+            roadLines.forEach(line => {
+                line.position.z += moveDist;
+                if (line.position.z > 25) line.position.z -= 280;
+            });
+
+            trees.forEach(tree => {
+                tree.position.z += moveDist;
+                if (tree.position.z > 25) tree.position.z -= 250;
+            });
+
+            sceneryProps.forEach(prop => {
+                prop.position.z += moveDist;
+                if (prop.position.z > 25) prop.position.z -= 252;
+            });
+
+            // 生成香蕉與障礙物
+            spawnTimer += dt;
+            if (spawnTimer > 0.85) {
+                createBananaPickup();
+                spawnTimer = 0;
+            }
+
+            obstacleSpawnTimer += dt;
+            const obstacleInterval = Math.max(0.55, 1.85 - (distance * 0.00055) - (bananaCount * 0.025));
+            if (obstacleSpawnTimer > obstacleInterval) {
+                createObstacle();
+                obstacleSpawnTimer = 0;
+            }
+
+            // 更新香蕉道具並偵測碰撞
+            for (let i = bananas.length - 1; i >= 0; i--) {
+                const b = bananas[i];
+                b.position.z += moveDist;
+                b.rotation.y += dt * 3;
+
+                // 吃香蕉判定 (配合放大後的香蕉)
+                const dx = b.position.x - playerCar.position.x;
+                const dz = b.position.z - playerCar.position.z;
+                if (Math.abs(dx) < 2.25 && Math.abs(dz) < 2.9) {
+                    scene.remove(b);
+                    bananas.splice(i, 1);
+                    bananaCount++;
+                    currentSpeed = Math.min(MAX_SPEED, currentSpeed + 4); // 越吃越快，最高 600 km/h
+                    playBananaSound();
+
+                    // 速度提示閃爍
+                    speedEl.classList.add('speed-boost');
+                    setTimeout(() => speedEl.classList.remove('speed-boost'), 400);
+                    continue;
+                }
+
+                if (b.position.z > 20) {
+                    scene.remove(b);
+                    bananas.splice(i, 1);
+                }
+            }
+
+            // 更新障礙物並偵測碰撞
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const o = obstacles[i];
+                o.position.z += moveDist;
+
+                const dx = o.position.x - playerCar.position.x;
+                const dz = o.position.z - playerCar.position.z;
+                if (Math.abs(dx) < 1.75 && Math.abs(dz) < 2.4) {
+                    scene.remove(o);
+                    obstacles.splice(i, 1);
+                    crashCount++;
+                    // 撞到障礙物減速並震動鏡頭
+                    currentSpeed = Math.max(BASE_SPEED * 0.75, currentSpeed - 8);
+                    cameraShake = 0.6;
+                    playCrashSound();
+
+                    if (crashCount >= MAX_CRASHES) {
+                        livesEl.innerText = `0 / ${MAX_CRASHES}`;
+                        endGame();
+                        return;
+                    }
+                    continue;
+                }
+
+                if (o.position.z > 20) {
+                    scene.remove(o);
+                    obstacles.splice(i, 1);
+                }
+            }
+
+            // 攝影機跟隨與震動效果
+            let shakeX = 0, shakeY = 0;
+            if (cameraShake > 0) {
+                shakeX = (Math.random() - 0.5) * cameraShake;
+                shakeY = (Math.random() - 0.5) * cameraShake;
+                cameraShake = Math.max(0, cameraShake - dt * 2.5);
+            }
+            camera.position.x = playerCar.position.x * 0.45 + shakeX;
+            camera.position.y = 6.5 + shakeY;
+            // 速度越快視野(FOV)越寬，增強速度感
+            const targetFov = Math.min(82, 60 + (currentSpeed - BASE_SPEED) * 0.25);
+            camera.fov += (targetFov - camera.fov) * dt * 4;
+            camera.updateProjectionMatrix();
+
+            // 更新 HUD 數值
+            distanceEl.innerText = `${Math.floor(distance)} m`;
+            bananaEl.innerText = `${bananaCount}`;
+            livesEl.innerText = `${MAX_CRASHES - crashCount} / ${MAX_CRASHES}`;
+            speedEl.innerText = `${Math.floor(currentSpeed * 1.5)} km/h`;
+        } else {
+            // 選單畫面待命動畫
+            playerCar.position.x = Math.sin(now * 0.001) * 1.5;
+            playerCar.rotation.z = Math.cos(now * 0.001) * 0.05;
+            wheels.forEach(w => w.rotation.x -= dt * 6);
+            roadLines.forEach(line => {
+                line.position.z += dt * 15;
+                if (line.position.z > 25) line.position.z -= 280;
+            });
+            trees.forEach(tree => {
+                tree.position.z += dt * 15;
+                if (tree.position.z > 25) tree.position.z -= 250;
+            });
+            sceneryProps.forEach(prop => {
+                prop.position.z += dt * 15;
+                if (prop.position.z > 25) prop.position.z -= 252;
+            });
+        }
+
+        renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+        requestAnimationFrame(animate);
+    };
+</script>
+</body>
+</html>
